@@ -190,11 +190,6 @@ function registerMoreTab() {
             <span class="more-label">挑戰獎目標</span>
             <span class="more-arrow">›</span>
           </button>
-          <button class="more-item" data-sub="products">
-            <span class="more-icon">🛍️</span>
-            <span class="more-label">自用產品記錄</span>
-            <span class="more-arrow">›</span>
-          </button>
           <button class="more-item" data-sub="testimonials">
             <span class="more-icon">💬</span>
             <span class="more-label">產品見證</span>

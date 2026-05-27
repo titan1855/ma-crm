@@ -2120,6 +2120,110 @@ a { color: inherit; text-decoration: none; }
   margin-bottom: .25rem;
 }
 
+/* ================================================================
+   客戶產品跟進（ptrack-* / m312-prod-*）
+   ================================================================ */
+
+.ptrack-card {
+  background: var(--sur2);
+  border-radius: var(--rs);
+  padding: .65rem .75rem;
+  margin-bottom: .45rem;
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+}
+
+.ptrack-card:last-child { margin-bottom: 0; }
+
+.ptrack-info { flex: 1; min-width: 0; }
+
+.ptrack-name {
+  font-size: .88rem;
+  font-weight: 600;
+  color: var(--tx);
+}
+
+.ptrack-meta {
+  font-size: .74rem;
+  color: var(--tx3);
+  margin-top: 2px;
+  line-height: 1.5;
+}
+
+.ptrack-reminders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  margin-top: .35rem;
+}
+
+.ptrack-reminder-chip {
+  font-size: .68rem;
+  padding: .12rem .45rem;
+  border-radius: 10px;
+  background: var(--wnl);
+  color: var(--wn);
+  border: 1px solid rgba(212,128,10,.2);
+  font-weight: 500;
+}
+
+.ptrack-reminder-chip.done {
+  background: var(--acl);
+  color: var(--ac);
+  border-color: transparent;
+  text-decoration: line-through;
+  opacity: .7;
+}
+
+/* 312 頁面：產品跟進提醒 */
+.m312-prod-reminder-card {
+  background: var(--sur);
+  border-radius: var(--rs);
+  border: 1px solid var(--bd);
+  border-left: 3px solid var(--wn);
+  padding: .7rem .85rem;
+  margin-bottom: .5rem;
+  display: flex;
+  align-items: flex-start;
+  gap: .6rem;
+  box-shadow: var(--sh);
+}
+
+.m312-prod-reminder-icon { font-size: 1.1rem; flex-shrink: 0; margin-top: .1rem; }
+
+.m312-prod-reminder-body { flex: 1; min-width: 0; }
+
+.m312-prod-reminder-msg {
+  font-size: .85rem;
+  color: var(--tx);
+  line-height: 1.5;
+}
+
+.m312-prod-reminder-day {
+  font-size: .72rem;
+  color: var(--wn);
+  font-weight: 600;
+  margin-top: 3px;
+}
+
+.m312-prod-reminder-done-btn {
+  flex-shrink: 0;
+  background: var(--acl);
+  color: var(--ac);
+  border: none;
+  border-radius: var(--rs);
+  font-size: .73rem;
+  padding: .28rem .6rem;
+  cursor: pointer;
+  font-weight: 600;
+  transition: opacity .15s;
+  white-space: nowrap;
+}
+
+.m312-prod-reminder-done-btn:active { opacity: .7; }
+.m312-prod-reminder-done-btn:disabled { opacity: .5; cursor: not-allowed; }
+
 /* ── standalone 2FA 提示 ─────────────────────── */
 .login-hint-standalone {
   font-size: .72rem;

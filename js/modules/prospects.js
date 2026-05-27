@@ -64,14 +64,15 @@ const FORMHD_META = {
 
 // ── 模組狀態 ──────────────────────────────────────────────
 
-let _unsubscribe        = null;
-let _detailUnsubTalks   = null;
-let _detailUnsubSales   = null;
-let _allProspects       = [];
-let _filter             = 'all';
-let _searchQuery        = '';
-let _sortBy             = 'lastContact'; // 'lastContact' | 'created'
-let _currentDetailPanel = null;
+let _unsubscribe           = null;
+let _detailUnsubTalks      = null;
+let _detailUnsubSales      = null;
+let _detailUnsubProducts   = null;
+let _allProspects          = [];
+let _filter                = 'all';
+let _searchQuery           = '';
+let _sortBy                = 'lastContact'; // 'lastContact' | 'created'
+let _currentDetailPanel    = null;
 
 // ── 模組進入點 ────────────────────────────────────────────
 
@@ -276,8 +277,9 @@ function _openDetail(p) {
 }
 
 function _closeDetail() {
-  if (_detailUnsubTalks) { _detailUnsubTalks(); _detailUnsubTalks = null; }
-  if (_detailUnsubSales) { _detailUnsubSales(); _detailUnsubSales = null; }
+  if (_detailUnsubTalks)    { _detailUnsubTalks();    _detailUnsubTalks    = null; }
+  if (_detailUnsubSales)    { _detailUnsubSales();    _detailUnsubSales    = null; }
+  if (_detailUnsubProducts) { _detailUnsubProducts(); _detailUnsubProducts = null; }
   const panel = document.getElementById('detail-panel');
   if (panel) panel.classList.remove('open');
   _currentDetailPanel = null;
@@ -366,6 +368,15 @@ function _buildDetailHtml(p) {
     </div>
     ` : ''}
 
+    <!-- 產品使用追蹤 -->
+    <div class="prs-detail-section">
+      <div class="prs-section-title">
+        <span>產品使用追蹤</span>
+        <button class="btn btn-secondary prs-add-product-btn" style="font-size:.75rem;padding:.28rem .7rem">＋ 新增</button>
+      </div>
+      <div class="prs-products-list"><div class="prs-loading">載入中…</div></div>
+    </div>
+
     <div style="height:2.5rem"></div>
   `;
 }
@@ -409,6 +420,16 @@ function _bindDetailEvents(p) {
   panel.querySelector('.prs-add-sale-btn')?.addEventListener('click', () => {
     _openSaleModal(p.id, p.name);
   });
+
+  panel.querySelector('.prs-add-product-btn')?.addEventListener('click', () => {
+    _openProductModal(p.id, p.name);
+  });
+
+  panel.querySelector('.prs-products-list').addEventListener('click', async e => {
+    const btn = e.target.closest('.ptrack-del-btn');
+    if (!btn) return;
+    await _deleteProduct(p.id, btn.dataset.id);
+  });
 }
 
 // ── 子集合即時監聽 ─────────────────────────────────────────
@@ -448,6 +469,21 @@ function _startDetailSnapshots(prospectId) {
     } catch (e) {
       console.error('[sales] query error', e);
     }
+  }
+
+  // Products
+  try {
+    const pq = query(userSubCollection('prospects', prospectId, 'products'), orderBy('purchaseDate', 'desc'));
+    _detailUnsubProducts = onSnapshot(pq, snap => {
+      const el = panel.querySelector('.prs-products-list');
+      if (!el) return;
+      const products = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      el.innerHTML = products.length
+        ? products.map(_buildProductCard).join('')
+        : `<p class="prs-empty-sub">尚無產品記錄</p>`;
+    }, err => console.error('[products] snapshot error', err));
+  } catch (e) {
+    console.error('[products] query error', e);
   }
 }
 
@@ -489,6 +525,114 @@ function _buildSaleCard(sale) {
       ${sale.note ? `<div style="font-size:.77rem;color:var(--tx3);margin-top:3px">${_esc(sale.note)}</div>` : ''}
     </div>
   `;
+}
+
+// ── 產品使用追蹤卡片 ──────────────────────────────────────
+
+function _buildProductCard(product) {
+  const today = new Date();
+  const purchaseDate = new Date(product.purchaseDate);
+  const daysDiff = isNaN(purchaseDate) ? -1 : Math.floor((today - purchaseDate) / (1000 * 60 * 60 * 24));
+  const completed = product.completedReminders ?? [];
+
+  const REMINDER_THRESHOLDS = [
+    { days: 3,  label: '3天跟進' },
+    { days: 10, label: '10天跟進' },
+    { days: 21, label: '21天跟進' },
+  ];
+
+  const reminderChips = REMINDER_THRESHOLDS
+    .filter(r => daysDiff >= r.days)
+    .map(r => {
+      const isDone = completed.includes(r.days);
+      return `<span class="ptrack-reminder-chip${isDone ? ' done' : ''}">${_esc(r.label)}${isDone ? ' ✓' : ''}</span>`;
+    }).join('');
+
+  return `
+    <div class="ptrack-card">
+      <div class="ptrack-info">
+        <div class="ptrack-name">${_esc(product.productName)}</div>
+        <div class="ptrack-meta">
+          ${_esc(product.purchaseDate)}${daysDiff >= 0 ? ` · 已 ${daysDiff} 天` : ''}${product.quantity ? ` · 數量 ${product.quantity}` : ''}${product.note ? ` · ${_esc(product.note)}` : ''}
+        </div>
+        ${reminderChips ? `<div class="ptrack-reminders">${reminderChips}</div>` : ''}
+      </div>
+      <button class="btn btn-ghost ptrack-del-btn" data-id="${product.id}"
+        style="font-size:.75rem;padding:.2rem .45rem;color:var(--dg);flex-shrink:0">刪除</button>
+    </div>
+  `;
+}
+
+// ── 新增產品 Modal ─────────────────────────────────────────
+
+function _openProductModal(prospectId, prospectName) {
+  const el = _createModal(`
+    <div class="modal-title">新增產品記錄</div>
+    <p style="font-size:.83rem;color:var(--tx2);margin-bottom:.85rem">${_esc(prospectName)}</p>
+    <div class="form-group">
+      <label class="form-label">產品名稱 <span style="color:var(--dg)">*</span></label>
+      <input class="form-input" id="pt-name" placeholder="例：OPC-3" autocomplete="off">
+    </div>
+    <div class="form-group">
+      <label class="form-label">購買日期 <span style="color:var(--dg)">*</span></label>
+      <input class="form-input" id="pt-date" type="date" value="${todayStr()}">
+    </div>
+    <div class="form-group">
+      <label class="form-label">數量</label>
+      <input class="form-input" id="pt-qty" type="number" min="1" placeholder="選填">
+    </div>
+    <div class="form-group">
+      <label class="form-label">備註</label>
+      <input class="form-input" id="pt-note" placeholder="選填">
+    </div>
+    <div class="prs-modal-actions">
+      <button class="btn btn-ghost prs-cancel">取消</button>
+      <button class="btn btn-primary prs-save">儲存</button>
+    </div>
+  `);
+
+  setTimeout(() => el.querySelector('#pt-name')?.focus(), 300);
+  _bindCancel(el);
+
+  el.querySelector('.prs-save').onclick = async () => {
+    const nameInput = el.querySelector('#pt-name');
+    const productName = nameInput.value.trim();
+    if (!productName) { nameInput.style.borderColor = 'var(--dg)'; nameInput.focus(); return; }
+    const purchaseDate = el.querySelector('#pt-date').value;
+    if (!purchaseDate) { toast('請填入購買日期', 'warning'); return; }
+    const btn = el.querySelector('.prs-save');
+    btn.disabled = true; btn.textContent = '儲存中…';
+    try {
+      await addDoc(userSubCollection('prospects', prospectId, 'products'), {
+        productName,
+        purchaseDate,
+        quantity:           Number(el.querySelector('#pt-qty').value) || null,
+        note:               el.querySelector('#pt-note').value.trim(),
+        completedReminders: [],
+        createdAt:          serverTimestamp(),
+      });
+      toast('已新增產品記錄', 'success');
+      _closeModal(el);
+    } catch (err) {
+      console.error('[product] addDoc error', err);
+      toast('新增失敗，請重試', 'error');
+      btn.disabled = false; btn.textContent = '儲存';
+    }
+  };
+}
+
+// ── 刪除產品 ───────────────────────────────────────────────
+
+async function _deleteProduct(prospectId, productId) {
+  const ok = await confirmDialog('確定刪除這筆產品記錄？');
+  if (!ok) return;
+  try {
+    await deleteDoc(userSubSubDoc('prospects', prospectId, 'products', productId));
+    toast('已刪除', 'success');
+  } catch (err) {
+    console.error('[product] delete error', err);
+    toast('刪除失敗', 'error');
+  }
 }
 
 // ── 六步驟進度條 HTML ─────────────────────────────────────

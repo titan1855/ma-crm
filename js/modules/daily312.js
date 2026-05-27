@@ -7,8 +7,8 @@ import { openTalkModal } from './prospects.js';
 import { renderOnboardingCard } from './onboarding.js';
 import { checkAchievements } from './achievements.js';
 import {
-  userCollection, userSubDoc, userSubCollection,
-  getDoc, setDoc, updateDoc, addDoc,
+  userCollection, userSubDoc, userSubCollection, userSubSubDoc,
+  getDoc, setDoc, updateDoc, addDoc, getDocs,
   onSnapshot, query, orderBy, serverTimestamp, setProfile
 } from '../db.js';
 import {
@@ -27,11 +27,12 @@ const STEP_LABELS = ['列名單', '講商機', '會邀約', '說制度', '懂締
 
 // ── 模組狀態 ──────────────────────────────────────────────
 
-let _profile         = null; // 由 app.js 呼叫 setCurrentProfile() 設定
-let _unsubD312       = null;
-let _unsubProspects  = null;
-let _todayData       = null;
-let _activeProspects = [];
+let _profile              = null; // 由 app.js 呼叫 setCurrentProfile() 設定
+let _unsubD312            = null;
+let _unsubProspects       = null;
+let _todayData            = null;
+let _activeProspects      = [];
+let _productReminderItems = []; // 快取本次渲染的提醒列表（供 mark done 使用）
 
 // ── 公開 API（供 app.js / pool.js 呼叫） ──────────────────
 
@@ -67,8 +68,9 @@ export async function recordPoolAdded(poolId, name) {
 export function render(content) {
   if (_unsubD312)      { _unsubD312();      _unsubD312 = null; }
   if (_unsubProspects) { _unsubProspects(); _unsubProspects = null; }
-  _todayData       = null;
-  _activeProspects = [];
+  _todayData            = null;
+  _activeProspects      = [];
+  _productReminderItems = [];
 
   content.innerHTML = _buildShell();
   _bindEvents(content);
@@ -107,6 +109,9 @@ function _buildShell() {
         <div class="m312-loading">載入中…</div>
       </div>
 
+      <div class="m312-section-title m312-prod-remind-title" style="display:none">產品跟進提醒 📦</div>
+      <div class="m312-prod-reminders"></div>
+
       <div class="m312-bottom-btns">
         <button class="btn btn-secondary m312-quick-chat-btn" style="flex:1">＋ 快速記錄聊天</button>
         <button class="btn btn-ghost    m312-quick-pool-btn" style="flex:1">＋ 快速新增名單</button>
@@ -130,6 +135,30 @@ function _bindEvents(content) {
     if (!btn) return;
     const p = _activeProspects.find(x => x.id === btn.dataset.id);
     if (p) _openContactModal(p, content);
+  });
+
+  // 產品跟進提醒「已完成」（事件代理）
+  content.querySelector('.m312-prod-reminders').addEventListener('click', async e => {
+    const btn = e.target.closest('.m312-prod-reminder-done-btn');
+    if (!btn) return;
+    const idx = Number(btn.dataset.idx);
+    const r   = _productReminderItems[idx];
+    if (!r) return;
+    btn.disabled    = true;
+    btn.textContent = '…';
+    try {
+      const newCompleted = [...r.completedReminders, r.dayThreshold];
+      await updateDoc(
+        userSubSubDoc('prospects', r.prospectId, 'products', r.productId),
+        { completedReminders: newCompleted }
+      );
+      await _loadAndRenderProductReminders(content);
+    } catch (err) {
+      console.error('[prod-reminder] mark done error', err);
+      toast('標記失敗，請重試', 'error');
+      btn.disabled    = false;
+      btn.textContent = '已完成';
+    }
   });
 }
 
@@ -158,6 +187,7 @@ function _startSnapshots(content) {
         .map(d => ({ id: d.id, ...d.data() }))
         .filter(p => p.status === 'active');
       _renderSuggestions(content);
+      _loadAndRenderProductReminders(content);
     }, err => console.error('[312] prospects snapshot error', err));
   } catch (e) { console.error('[312] prospects init error', e); }
 }
@@ -239,6 +269,84 @@ function _renderSuggestions(content) {
       </div>
     `;
   }).join('');
+}
+
+// ── 產品跟進提醒（從各首選名單的 products 子集合計算） ────
+
+async function _loadAndRenderProductReminders(content) {
+  const remindersEl = content.querySelector('.m312-prod-reminders');
+  const titleEl     = content.querySelector('.m312-prod-remind-title');
+  if (!remindersEl) return;
+
+  const THRESHOLDS = [
+    { days: 3,  msgTpl: (n, p) => `聯繫 ${n} 確認 ${p} 使用狀況` },
+    { days: 10, msgTpl: (n, p) => `再次跟進 ${n} 的 ${p} 使用情形` },
+    { days: 21, msgTpl: (n, p) => `${n} 的 ${p} 可能快用完，建議提醒續購` },
+  ];
+
+  try {
+    const today    = new Date();
+    const reminders = [];
+
+    for (const prospect of _activeProspects) {
+      let prodSnap;
+      try {
+        const pq = query(
+          userSubCollection('prospects', prospect.id, 'products'),
+          orderBy('purchaseDate', 'desc')
+        );
+        prodSnap = await getDocs(pq);
+      } catch (e) { continue; }
+
+      for (const docSnap of prodSnap.docs) {
+        const prod = { id: docSnap.id, ...docSnap.data() };
+        const purchaseDate = new Date(prod.purchaseDate);
+        if (isNaN(purchaseDate)) continue;
+
+        const daysDiff         = Math.floor((today - purchaseDate) / 86400000);
+        const completedReminders = prod.completedReminders ?? [];
+
+        for (const { days, msgTpl } of THRESHOLDS) {
+          if (daysDiff >= days && !completedReminders.includes(days)) {
+            reminders.push({
+              prospectId:         prospect.id,
+              productId:          prod.id,
+              dayThreshold:       days,
+              message:            msgTpl(prospect.name, prod.productName),
+              daysDiff,
+              completedReminders,
+            });
+          }
+        }
+      }
+    }
+
+    _productReminderItems = reminders;
+
+    if (reminders.length === 0) {
+      if (titleEl) titleEl.style.display = 'none';
+      remindersEl.innerHTML = '';
+      return;
+    }
+
+    // 依已超過天數排序（愈久愈前）
+    reminders.sort((a, b) => b.daysDiff - a.daysDiff);
+
+    if (titleEl) titleEl.style.display = '';
+
+    remindersEl.innerHTML = reminders.map((r, i) => `
+      <div class="m312-prod-reminder-card">
+        <div class="m312-prod-reminder-icon">📦</div>
+        <div class="m312-prod-reminder-body">
+          <div class="m312-prod-reminder-msg">${_esc(r.message)}</div>
+          <div class="m312-prod-reminder-day">購買已 ${r.daysDiff} 天 · 第 ${r.dayThreshold} 天提醒</div>
+        </div>
+        <button class="m312-prod-reminder-done-btn" data-idx="${i}">已完成</button>
+      </div>
+    `).join('');
+  } catch (err) {
+    console.error('[prod-reminders] load error', err);
+  }
 }
 
 // ── 記錄接觸（完整 talk modal + 計入 312） ────────────────
