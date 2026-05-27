@@ -1,5 +1,5 @@
 /**
- * prospects.js — 模組一+三：首選名單 + FORMHD + 招募六步驟 + 會面記錄
+ * prospects.js — 模組一+三：首選名單 + FORMHD + 招募五步驟 + 會面記錄
  */
 import { registerTab } from '../router.js';
 import {
@@ -15,7 +15,7 @@ import { checkAchievements } from './achievements.js';
 
 // ── 常數設定 ──────────────────────────────────────────────
 
-const STEPS = ['列名單', '講商機', '會邀約', '說制度', '懂締結', '要跟進'];
+const STEPS = ['列名單', '聊商機', '會邀約', '要跟進', '懂締結'];
 
 const STEP_TIPS = {
   4: '建議安排 ABC，找上線一起出席',
@@ -158,6 +158,10 @@ function _startSnapshot(content) {
     _unsubscribe = onSnapshot(q, snap => {
       if (!content.querySelector('.prs-list-area')) return;
       _allProspects = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      // 舊版六步驟移轉：recruitStep > 5 自動降為 5
+      _allProspects
+        .filter(p => (p.recruitStep ?? 1) > 5)
+        .forEach(p => updateDoc(userSubDoc('prospects', p.id), { recruitStep: 5 }).catch(() => {}));
       _refreshChips(content);
       _renderList(content);
     }, err => {
@@ -236,7 +240,8 @@ function _buildCard(p) {
   const initial    = avatarInitial(p.name);
   const badgeCls   = STATUS_BADGE[p.status] ?? 'badge-active';
   const badgeLabel = STATUS_LABELS[p.status] ?? '';
-  const stepLabel  = `Step ${p.recruitStep ?? 1}：${STEPS[(p.recruitStep ?? 1) - 1]}`;
+  const stepNum    = Math.min(p.recruitStep ?? 1, STEPS.length);
+  const stepLabel  = `Step ${stepNum}：${STEPS[stepNum - 1]}`;
   const lastTouch  = p.lastContactAt
     ? formatRelativeDate(p.lastContactAt.toDate?.() ?? p.lastContactAt)
     : '尚未聯繫';
@@ -292,8 +297,8 @@ function _buildDetailHtml(p) {
   const initial    = avatarInitial(p.name);
   const badgeCls   = STATUS_BADGE[p.status] ?? 'badge-active';
   const badgeLabel = STATUS_LABELS[p.status] ?? '';
-  const step       = p.recruitStep ?? 1;
-  const isLastStep = step >= 6;
+  const step       = Math.min(p.recruitStep ?? 1, STEPS.length);
+  const isLastStep = step >= 5;
 
   // FORMHD 六格
   const fkeys      = ['F', 'O', 'R', 'M', 'H', 'D'];
@@ -327,10 +332,10 @@ function _buildDetailHtml(p) {
       </div>
     </div>
 
-    <!-- 六步驟 -->
+    <!-- 五步驟 -->
     <div class="prs-detail-section">
       <div class="prs-section-title">
-        <span>招募六步驟</span>
+        <span>招募五步驟</span>
         ${isLastStep
           ? `<span class="badge badge-signed">全部完成 🎉</span>`
           : `<button class="btn btn-secondary prs-nextstep-btn" style="font-size:.75rem;padding:.28rem .7rem">推進下一步 →</button>`
@@ -635,7 +640,7 @@ async function _deleteProduct(prospectId, productId) {
   }
 }
 
-// ── 六步驟進度條 HTML ─────────────────────────────────────
+// ── 五步驟進度條 HTML ─────────────────────────────────────
 
 function _buildStepBar(currentStep) {
   let html = '<div class="step-bar">';
@@ -883,13 +888,13 @@ function _refreshDetailFormhd(formhd) {
 }
 
 // ═══════════════════════════════════════════════════════════
-//  六步驟推進 Modal
+//  五步驟推進 Modal
 // ═══════════════════════════════════════════════════════════
 
 function _openStepModal(p) {
-  const currentStep = p.recruitStep ?? 1;
+  const currentStep = Math.min(p.recruitStep ?? 1, STEPS.length);
   const nextStep    = currentStep + 1;
-  if (nextStep > 6) return;
+  if (nextStep > 5) return;
 
   const el = _createModal(`
     <div class="modal-title">推進到步驟 ${nextStep}</div>
@@ -950,7 +955,7 @@ function _refreshDetailStepBar(newStep) {
     oldBar.replaceWith(tmp.firstElementChild);
   }
   // 若已到最後一步，替換按鈕
-  if (newStep >= 6) {
+  if (newStep >= 5) {
     const nextBtn = panel.querySelector('.prs-nextstep-btn');
     if (nextBtn) {
       const badge = document.createElement('span');

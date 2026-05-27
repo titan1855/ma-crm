@@ -23,7 +23,7 @@ const ICONS  = { chat: '💬', meet: '🤝', pool: '📝' };
 const TALK_TYPE_LABELS = {
   chat: '聊天', call: '通話', meet: '會面', social: '社群互動', other: '其他'
 };
-const STEP_LABELS = ['列名單', '講商機', '會邀約', '說制度', '懂締結', '要跟進'];
+const STEP_LABELS = ['列名單', '聊商機', '會邀約', '要跟進', '懂締結'];
 
 // ── 模組狀態 ──────────────────────────────────────────────
 
@@ -247,10 +247,10 @@ function _renderSuggestions(content) {
   }
 
   el.innerHTML = sorted.map(p => {
-    const bg    = avatarColor(p.name);
-    const init  = avatarInitial(p.name);
-    const step  = p.recruitStep ?? 1;
-    const last  = p.lastContactAt
+    const bg       = avatarColor(p.name);
+    const init     = avatarInitial(p.name);
+    const step     = Math.min(p.recruitStep ?? 1, STEP_LABELS.length);
+    const last     = p.lastContactAt
       ? formatRelativeDate(p.lastContactAt.toDate?.() ?? p.lastContactAt)
       : '尚未聯繫';
     return `

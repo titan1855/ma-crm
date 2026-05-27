@@ -16,7 +16,7 @@ const ACHIEVEMENTS = [
   { key: 'first_chat',   icon: '💬', name: '踏出第一步',     desc: '首次記錄聊天' },
   { key: 'first_meet',   icon: '🤝', name: '面對面',         desc: '首次記錄會面' },
   { key: 'first_312',    icon: '🏆', name: '第一次 312 達標', desc: '完成今日 3 聊天 1 會面 2 名單' },
-  { key: 'first_step4',  icon: '🎯', name: '進入深水區',     desc: '首個名單進到說制度步驟' },
+  { key: 'first_step4',  icon: '🎯', name: '進入深水區',     desc: '首個名單進到要跟進步驟' },
   { key: 'first_signed', icon: '🌟', name: '收穫！',         desc: '首個名單成功加入' },
   { key: 'first_sale',   icon: '🛒', name: '第一筆零售',     desc: '首筆優惠顧客購物記錄' },
   { key: 'first_mufo',   icon: '📊', name: '季度達標',       desc: '首季 MUFO 7 項全達標' },
