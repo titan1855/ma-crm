@@ -705,6 +705,7 @@ a { color: inherit; text-decoration: none; }
 
 .search-input {
   flex: 1;
+  min-width: 0;
   padding: .55rem .9rem;
   border-radius: 20px;
   border: 1.5px solid var(--bd);

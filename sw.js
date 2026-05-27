@@ -1,4 +1,4 @@
-const CACHE = 'ma-crm-v6';
+const CACHE = 'ma-crm-v7';
 
 const ASSETS = [
   './',
