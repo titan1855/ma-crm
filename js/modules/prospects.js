@@ -73,6 +73,9 @@ let _filter                = 'all';
 let _searchQuery           = '';
 let _sortBy                = 'lastContact'; // 'lastContact' | 'created'
 let _currentDetailPanel    = null;
+let _detailTalks           = new Map(); // 目前詳情頁的會面記錄 id → 資料（供點開編輯）
+let _detailProducts        = new Map(); // 目前詳情頁的產品記錄 id → 資料（供點開編輯）
+let _latestTalkId          = null;      // 最新一筆會面記錄（編輯它時才同步下次約定）
 
 // ── 模組進入點 ────────────────────────────────────────────
 
@@ -430,10 +433,28 @@ function _bindDetailEvents(p) {
     _openProductModal(p.id, p.name);
   });
 
+  // 點會面記錄卡片 → 開啟檢視 / 編輯
+  panel.querySelector('.prs-talks-list').addEventListener('click', e => {
+    const card = e.target.closest('.prs-talk-card');
+    if (!card) return;
+    const talk = _detailTalks.get(card.dataset.id);
+    if (!talk) return;
+    const latest = _allProspects.find(x => x.id === p.id) ?? p;
+    _openTalkModal(latest, null, talk);
+  });
+
   panel.querySelector('.prs-products-list').addEventListener('click', async e => {
     const btn = e.target.closest('.ptrack-del-btn');
-    if (!btn) return;
-    await _deleteProduct(p.id, btn.dataset.id);
+    if (btn) {
+      await _deleteProduct(p.id, btn.dataset.id);
+      return;
+    }
+    // 點產品卡片其他地方 → 開啟檢視 / 編輯
+    const card = e.target.closest('.ptrack-card');
+    if (!card) return;
+    const product = _detailProducts.get(card.dataset.id);
+    if (!product) return;
+    _openProductModal(p.id, p.name, product);
   });
 }
 
@@ -450,6 +471,8 @@ function _startDetailSnapshots(prospectId) {
       const el = panel.querySelector('.prs-talks-list');
       if (!el) return;
       const talks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      _detailTalks  = new Map(talks.map(t => [t.id, t]));
+      _latestTalkId = talks[0]?.id ?? null;
       el.innerHTML = talks.length
         ? talks.map(_buildTalkCard).join('')
         : `<p class="prs-empty-sub">尚無會面記錄</p>`;
@@ -483,6 +506,7 @@ function _startDetailSnapshots(prospectId) {
       const el = panel.querySelector('.prs-products-list');
       if (!el) return;
       const products = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      _detailProducts = new Map(products.map(x => [x.id, x]));
       el.innerHTML = products.length
         ? products.map(_buildProductCard).join('')
         : `<p class="prs-empty-sub">尚無產品記錄</p>`;
@@ -500,7 +524,7 @@ function _buildTalkCard(talk) {
   const progress    = Array.isArray(talk.progress) && talk.progress.length > 0;
 
   return `
-    <div class="prs-talk-card">
+    <div class="prs-talk-card" data-id="${_esc(talk.id)}" role="button" tabindex="0">
       <div class="prs-talk-meta">
         <span class="prs-talk-type">${typeLabel}</span>
         <span>${_esc(talk.date ?? '')}</span>
@@ -554,7 +578,7 @@ function _buildProductCard(product) {
     }).join('');
 
   return `
-    <div class="ptrack-card">
+    <div class="ptrack-card" data-id="${_esc(product.id)}" role="button" tabindex="0">
       <div class="ptrack-info">
         <div class="ptrack-name">${_esc(product.productName)}</div>
         <div class="ptrack-meta">
@@ -570,33 +594,38 @@ function _buildProductCard(product) {
 
 // ── 新增產品 Modal ─────────────────────────────────────────
 
-function _openProductModal(prospectId, prospectName) {
+/**
+ * 新增 / 編輯產品記錄
+ * @param {Object|null} product 傳入既有記錄 = 編輯模式；不傳 = 新增
+ */
+function _openProductModal(prospectId, prospectName, product = null) {
+  const isEdit = !!product;
   const el = _createModal(`
-    <div class="modal-title">新增產品記錄</div>
+    <div class="modal-title">${isEdit ? '產品記錄' : '新增產品記錄'}</div>
     <p style="font-size:.83rem;color:var(--tx2);margin-bottom:.85rem">${_esc(prospectName)}</p>
     <div class="form-group">
       <label class="form-label">產品名稱 <span style="color:var(--dg)">*</span></label>
-      <input class="form-input" id="pt-name" placeholder="例：OPC-3" autocomplete="off">
+      <input class="form-input" id="pt-name" placeholder="例：OPC-3" autocomplete="off" value="${_esc(product?.productName ?? '')}">
     </div>
     <div class="form-group">
       <label class="form-label">購買日期 <span style="color:var(--dg)">*</span></label>
-      <input class="form-input" id="pt-date" type="date" value="${todayStr()}">
+      <input class="form-input" id="pt-date" type="date" value="${_esc(product?.purchaseDate ?? todayStr())}">
     </div>
     <div class="form-group">
       <label class="form-label">數量</label>
-      <input class="form-input" id="pt-qty" type="number" min="1" placeholder="選填">
+      <input class="form-input" id="pt-qty" type="number" min="1" placeholder="選填" value="${_esc(product?.quantity ?? '')}">
     </div>
     <div class="form-group">
       <label class="form-label">備註</label>
-      <input class="form-input" id="pt-note" placeholder="選填">
+      <input class="form-input" id="pt-note" placeholder="選填" value="${_esc(product?.note ?? '')}">
     </div>
     <div class="prs-modal-actions">
       <button class="btn btn-ghost prs-cancel">取消</button>
-      <button class="btn btn-primary prs-save">儲存</button>
+      <button class="btn btn-primary prs-save">${isEdit ? '儲存修改' : '儲存'}</button>
     </div>
   `);
 
-  setTimeout(() => el.querySelector('#pt-name')?.focus(), 300);
+  if (!isEdit) setTimeout(() => el.querySelector('#pt-name')?.focus(), 300);
   _bindCancel(el);
 
   el.querySelector('.prs-save').onclick = async () => {
@@ -607,21 +636,33 @@ function _openProductModal(prospectId, prospectName) {
     if (!purchaseDate) { toast('請填入購買日期', 'warning'); return; }
     const btn = el.querySelector('.prs-save');
     btn.disabled = true; btn.textContent = '儲存中…';
+    const fields = {
+      productName,
+      purchaseDate,
+      quantity: Number(el.querySelector('#pt-qty').value) || null,
+      note:     el.querySelector('#pt-note').value.trim(),
+    };
     try {
-      await addDoc(userSubCollection('prospects', prospectId, 'products'), {
-        productName,
-        purchaseDate,
-        quantity:           Number(el.querySelector('#pt-qty').value) || null,
-        note:               el.querySelector('#pt-note').value.trim(),
-        completedReminders: [],
-        createdAt:          serverTimestamp(),
-      });
-      toast('已新增產品記錄', 'success');
+      if (isEdit) {
+        // 編輯只改這四個欄位，保留已完成的跟進提醒與建立時間
+        await updateDoc(userSubSubDoc('prospects', prospectId, 'products', product.id), {
+          ...fields,
+          updatedAt: serverTimestamp(),
+        });
+        toast('產品記錄已更新', 'success');
+      } else {
+        await addDoc(userSubCollection('prospects', prospectId, 'products'), {
+          ...fields,
+          completedReminders: [],
+          createdAt:          serverTimestamp(),
+        });
+        toast('已新增產品記錄', 'success');
+      }
       _closeModal(el);
     } catch (err) {
-      console.error('[product] addDoc error', err);
-      toast('新增失敗，請重試', 'error');
-      btn.disabled = false; btn.textContent = '儲存';
+      console.error('[product] save error', err);
+      toast(isEdit ? '更新失敗，請重試' : '新增失敗，請重試', 'error');
+      btn.disabled = false; btn.textContent = isEdit ? '儲存修改' : '儲存';
     }
   };
 }
@@ -988,20 +1029,43 @@ export function openTalkModal(prospect, onAfterSave = null) {
   _openTalkModal(prospect, onAfterSave);
 }
 
-function _openTalkModal(p, onAfterSave = null) {
+/**
+ * 新增 / 檢視編輯會面記錄
+ * @param {Object|null} talk 傳入既有記錄 = 檢視編輯模式；不傳 = 新增
+ */
+function _openTalkModal(p, onAfterSave = null, talk = null) {
+  const isEdit = !!talk;
+  const t = talk ?? {};
+  const checkedProgress = Array.isArray(t.progress) ? t.progress : [];
+
   const typeOpts = Object.entries(TALK_TYPE_LABELS).map(([v, l]) =>
-    `<option value="${v}">${l}</option>`
+    `<option value="${v}"${t.type === v ? ' selected' : ''}>${l}</option>`
   ).join('');
 
   const progressChecks = PROGRESS_OPTIONS.map(opt => `
     <label class="prs-progress-label">
-      <input type="checkbox" class="prs-progress-check" value="${_esc(opt)}" style="accent-color:var(--ac)">
+      <input type="checkbox" class="prs-progress-check" value="${_esc(opt)}" style="accent-color:var(--ac)"${checkedProgress.includes(opt) ? ' checked' : ''}>
       ${_esc(opt)}
     </label>
   `).join('');
 
+  // 編輯模式才顯示「當時感覺」（新增時存完會另外跳出感覺選擇）
+  const emotionOpts = [['', '未記錄'], ['good', '😊 順利'], ['normal', '😐 普通'], ['stuck', '😰 有點卡']]
+    .map(([v, l]) => `<option value="${v}"${(t.emotion ?? '') === v ? ' selected' : ''}>${l}</option>`)
+    .join('');
+  const emotionHtml = isEdit ? `
+    <div class="prs-talk-section-title">當時感覺</div>
+    <div class="form-group">
+      <select class="form-select" id="talk-emotion">${emotionOpts}</select>
+    </div>
+    <div class="form-group" id="talk-stuck-wrap"${t.emotion === 'stuck' ? '' : ' style="display:none"'}>
+      <label class="form-label">遇到的問題</label>
+      <textarea class="form-textarea" id="talk-stucknote" style="min-height:58px" placeholder="卡在哪裡…">${_esc(t.stuckNote ?? '')}</textarea>
+    </div>
+  ` : '';
+
   const el = _createModal(`
-    <div class="modal-title">新增會面記錄</div>
+    <div class="modal-title">${isEdit ? '會面記錄' : '新增會面記錄'}</div>
     <div style="display:flex;gap:.75rem;margin-bottom:.5rem">
       <div class="form-group" style="flex:1;margin-bottom:0">
         <label class="form-label">類型</label>
@@ -1009,24 +1073,24 @@ function _openTalkModal(p, onAfterSave = null) {
       </div>
       <div class="form-group" style="flex:1;margin-bottom:0">
         <label class="form-label">日期</label>
-        <input class="form-input" type="date" id="talk-date" value="${todayStr()}">
+        <input class="form-input" type="date" id="talk-date" value="${_esc(isEdit ? (t.date ?? '') : todayStr())}">
       </div>
     </div>
 
     <div class="prs-talk-section-title prs-talk-section-first">會前</div>
     <div class="form-group">
       <label class="form-label">會前筆記</label>
-      <textarea class="form-textarea" id="talk-prememo" style="min-height:58px" placeholder="這次接觸前的準備想法…"></textarea>
+      <textarea class="form-textarea" id="talk-prememo" style="min-height:58px" placeholder="這次接觸前的準備想法…">${_esc(t.preMemo ?? '')}</textarea>
     </div>
 
     <div class="prs-talk-section-title">會中</div>
     <div class="form-group">
       <label class="form-label">會面內容</label>
-      <textarea class="form-textarea" id="talk-content" style="min-height:68px" placeholder="聊了什麼、進行了什麼…"></textarea>
+      <textarea class="form-textarea" id="talk-content" style="min-height:68px" placeholder="聊了什麼、進行了什麼…">${_esc(t.content ?? '')}</textarea>
     </div>
     <div class="form-group">
       <label class="form-label">對方反應</label>
-      <textarea class="form-textarea" id="talk-reaction" style="min-height:58px" placeholder="對方的態度與反應…"></textarea>
+      <textarea class="form-textarea" id="talk-reaction" style="min-height:58px" placeholder="對方的態度與反應…">${_esc(t.reaction ?? '')}</textarea>
     </div>
     <div class="form-group">
       <label class="form-label">進度確認</label>
@@ -1037,29 +1101,48 @@ function _openTalkModal(p, onAfterSave = null) {
     <div style="display:flex;gap:.75rem">
       <div class="form-group" style="flex:1">
         <label class="form-label">下次約定時間</label>
-        <input class="form-input" type="date" id="talk-nextdt">
+        <input class="form-input" type="date" id="talk-nextdt" value="${_esc(t.nextDt ?? '')}">
       </div>
       <div class="form-group" style="flex:1">
         <label class="form-label">地點</label>
-        <input class="form-input" id="talk-nextloc" placeholder="例：星巴克">
+        <input class="form-input" id="talk-nextloc" placeholder="例：星巴克" value="${_esc(t.nextLoc ?? '')}">
       </div>
     </div>
     <div class="form-group">
       <label class="form-label">會後筆記</label>
-      <textarea class="form-textarea" id="talk-postmemo" style="min-height:58px" placeholder="會後複盤…"></textarea>
+      <textarea class="form-textarea" id="talk-postmemo" style="min-height:58px" placeholder="會後複盤…">${_esc(t.postMemo ?? '')}</textarea>
     </div>
     <div class="form-group">
       <label class="form-label">下次跟進計畫</label>
-      <input class="form-input" id="talk-nextplan" placeholder="例：下週傳資料、安排 ABC">
+      <input class="form-input" id="talk-nextplan" placeholder="例：下週傳資料、安排 ABC" value="${_esc(t.nextPlan ?? '')}">
     </div>
+    ${emotionHtml}
 
     <div class="prs-modal-actions">
-      <button class="btn btn-ghost prs-cancel">取消</button>
-      <button class="btn btn-primary prs-save">儲存</button>
+      ${isEdit ? `<button class="btn btn-ghost prs-talk-del" style="color:var(--dg)">刪除</button>` : ''}
+      <button class="btn btn-ghost prs-cancel">${isEdit ? '關閉' : '取消'}</button>
+      <button class="btn btn-primary prs-save">${isEdit ? '儲存修改' : '儲存'}</button>
     </div>
   `);
 
   _bindCancel(el);
+
+  el.querySelector('#talk-emotion')?.addEventListener('change', e => {
+    el.querySelector('#talk-stuck-wrap').style.display = e.target.value === 'stuck' ? '' : 'none';
+  });
+
+  el.querySelector('.prs-talk-del')?.addEventListener('click', async () => {
+    const ok = await confirmDialog('確定刪除這筆會面記錄？刪除後無法復原。', '刪除');
+    if (!ok) return;
+    try {
+      await deleteDoc(userSubSubDoc('prospects', p.id, 'talks', talk.id));
+      toast('已刪除會面記錄', 'success');
+      _closeModal(el);
+    } catch (err) {
+      console.error('[talk] delete error', err);
+      toast('刪除失敗，請重試', 'error');
+    }
+  });
 
   el.querySelector('.prs-save').onclick = async () => {
     const typeVal = el.querySelector('#talk-type').value; // 在關閉前先取得
@@ -1067,6 +1150,43 @@ function _openTalkModal(p, onAfterSave = null) {
     btn.disabled = true; btn.textContent = '儲存中…';
 
     const progress = [...el.querySelectorAll('.prs-progress-check:checked')].map(cb => cb.value);
+
+    if (isEdit) {
+      const emotion = el.querySelector('#talk-emotion').value || null;
+      const nextDtVal  = el.querySelector('#talk-nextdt').value;
+      const nextLocVal = el.querySelector('#talk-nextloc').value.trim();
+      try {
+        await updateDoc(userSubSubDoc('prospects', p.id, 'talks', talk.id), {
+          type:      typeVal,
+          date:      el.querySelector('#talk-date').value,
+          preMemo:   el.querySelector('#talk-prememo').value.trim(),
+          content:   el.querySelector('#talk-content').value.trim(),
+          reaction:  el.querySelector('#talk-reaction').value.trim(),
+          progress,
+          nextDt:    nextDtVal,
+          nextLoc:   nextLocVal,
+          postMemo:  el.querySelector('#talk-postmemo').value.trim(),
+          nextPlan:  el.querySelector('#talk-nextplan').value.trim(),
+          emotion,
+          stuckNote: emotion === 'stuck' ? el.querySelector('#talk-stucknote').value.trim() : '',
+          updatedAt: serverTimestamp(),
+        });
+        // 只有改的是最新一筆時，才同步名單上的「下次約定」，避免舊記錄蓋掉新的約定
+        if (talk.id === _latestTalkId && nextDtVal) {
+          await updateDoc(userSubDoc('prospects', p.id), {
+            nextMeetingDate: nextDtVal,
+            nextMeetingLoc:  nextLocVal,
+          });
+        }
+        toast('會面記錄已更新', 'success');
+        _closeModal(el);
+      } catch (err) {
+        console.error('[talk] update error', err);
+        toast('更新失敗，請重試', 'error');
+        btn.disabled = false; btn.textContent = '儲存修改';
+      }
+      return;
+    }
 
     try {
       const talkRef = await addDoc(
